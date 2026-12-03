@@ -6155,7 +6155,7 @@ class portal:
                 argstr += " --sshpubkey "
                 pubkey = val
             
-                if len(pubkey) > 4096:
+                if len(pubkey) >  16384:
                     return EmulabResponse(RESPONSE_TOOBIG,
                                          output="Public key way too big!");
         

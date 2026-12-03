@@ -404,7 +404,7 @@ sub ParseKey($) {
     $keyline =~ s/\n//g;
 
     # Enforce a reasonable length on the key.
-    if (length($keyline) > 4096) {
+    if (length($keyline) >  16384) {
 	print "Key is too long!\n";
 	print "Key: $keyline\n";
 	return 0;
@@ -422,20 +422,20 @@ sub ParseKey($) {
 	$key     = $1;
     }
     elsif ($keyline =~
-	   /^(ssh-rsa|ssh-ed25519) ([-\w\.\@\+\/\=]*) ([-\\\w\@\+\.:\ ]*)$/) {
+	   /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=]*) ([-\\\w\@\+\.:\ ]*)$/) {
         # Protocol 2
 	$type    = $1;
 	$key     = "$1 $2";
 	$comment = $3;
     }
-    elsif ($keyline =~ /^(ssh-rsa|ssh-ed25519) ([-\w\.\@\+\/\=:]*)$/) {
+    elsif ($keyline =~ /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=:]*)$/) {
         # Protocol 2 but no comment field
 	$type    = $1;
 	$key     = "$1 $2";
     }
 
     if (!defined($key)) {
-	print STDERR "Key cannot be parsed, we accept rsa and ed25519 only!\n";
+	print STDERR "Key cannot be parsed, we accept rsa, ed25519, and mldsa44-ed25519 only!\n";
 	return 0;
     }
 

@@ -94,7 +94,7 @@
       <% if (_.has(formfields, "pubkey")) { %>
 	<input type="hidden" name="pubkey" value="<%- formfields.pubkey %>">
       <% } %>
-      <input type="hidden" name="MAX_FILE_SIZE" value=4096>
+      <input type="hidden" name="MAX_FILE_SIZE" value=16384>
       <input type="file" name="keyfile"
              placeholder="SSH Public Key File">
     </div>

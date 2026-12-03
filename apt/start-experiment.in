@@ -254,9 +254,9 @@ if (defined($sshpubkeyfile)) {
 	fatal("SSH pubkey file could not be read or is empty");
     }
     if (!($sshpubkeystr =~
-	  /^(ssh-rsa|ssh-ed25519) ([-\w\.\@\+\/\=]*) ([-\w\@\.:\ ]*)$/ ||
+	  /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=]*) ([-\w\@\.:\ ]*)$/ ||
 	  $sshpubkeystr =~
-	  /^(ssh-rsa|ssh-ed25519) ([-\w\.\@\+\/\=:]*)$/)) {
+	  /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=:]*)$/)) {
 	fatal("SSH pubkey is not a valid openssh protocol 2 key");
     }
 }
