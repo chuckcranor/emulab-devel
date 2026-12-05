@@ -422,20 +422,20 @@ sub ParseKey($) {
 	$key     = $1;
     }
     elsif ($keyline =~
-	   /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=]*) ([-\\\w\@\+\.:\ ]*)$/) {
+	   /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) ([-\w\.\@\+\/\=]*) ([-\\\w\@\+\.:\ ]*)$/) {
         # Protocol 2
 	$type    = $1;
 	$key     = "$1 $2";
 	$comment = $3;
     }
-    elsif ($keyline =~ /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519) ([-\w\.\@\+\/\=:]*)$/) {
+    elsif ($keyline =~ /^(ssh-rsa|ssh-ed25519|ssh-mldsa44-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) ([-\w\.\@\+\/\=:]*)$/) {
         # Protocol 2 but no comment field
 	$type    = $1;
 	$key     = "$1 $2";
     }
 
     if (!defined($key)) {
-	print STDERR "Key cannot be parsed, we accept rsa, ed25519, and mldsa44-ed25519 only!\n";
+	print STDERR "Key cannot be parsed, we accept rsa, ed25519, mldsa44-ed25519, and ecdsa only!\n";
 	return 0;
     }
 
