@@ -249,6 +249,7 @@ my %xmlfields =
      "architecture",	=> ["architecture",	$SLOT_OPTIONAL],
      "taint_states",	=> ["taint_states",	$SLOT_OPTIONAL],
      "isbootimage",	=> ["isbootimage",	$SLOT_OPTIONAL],
+     "image_user_metadata", => ["image_user_metadata",	$SLOT_OPTIONAL],
 );
 
 #
@@ -398,6 +399,12 @@ foreach $key (keys(%{ $xmlparse->{'attribute'} })) {
 	    $errors{$key} = TBFieldErrorString();
 	    next;
 	}
+    } elsif ($dbslot eq "image_user_metadata") {
+        if (length($value) > 100000) {
+            $errors{$key} = "Image User Metadata: Too long!.".
+            "Must be less than or equal to 100000 characters.";
+            next;
+        }
     }
     else {
 	# Now check that the value is legal.

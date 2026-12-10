@@ -41,7 +41,7 @@ from cryptography.x509 import load_pem_x509_certificate
 from cryptography.hazmat.primitives import serialization
 
 # Emulab
-import AccessCheck
+from . import AccessCheck
 import emutil
 
 #sqlalchemy

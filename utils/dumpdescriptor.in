@@ -296,6 +296,8 @@ sub DumpImage($)
 			if ($image->deltasize());
 		    $xmlfields{'notes'} = $image->notes()
 			if (defined($image->notes()) and $image->notes() ne '');
+			$xmlfields{'image_user_metadata'} = $image->image_user_metadata()
+			if (defined($image->image_user_metadata()) and $image->image_user_metadata() ne '');
 		}
 
 		#

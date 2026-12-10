@@ -48,9 +48,10 @@ sub usage()
 	  "           Defaults to name in the desciptor\n");
     print(" -r      - Refresh (update ndz file) imported image.\n");
     print(" -c      - With -r update ndz file using the updates table\n");
+	print(" -z      - Image Provenance for imported image(pass base version uuid)\n");
     exit(-1);
 }
-my $optlist = "dvu:p:gi:I:rfcRC:Lt:P:GV";
+my $optlist = "dvu:p:gi:I:rfcRC:Lt:P:GVz:";
 my $debug   = 0;
 my $verify  = 0;
 my $getimage= 0;
@@ -62,6 +63,7 @@ my $takelock= 0;
 my $resume  = 0;
 my $noupdate= 0;
 my $validate= 1;
+my $external_image_provenance = 0;
 my $pending;
 my $user;
 my $group;
@@ -73,6 +75,7 @@ my $copyback_url;
 my $import_credential;
 my $xmlparse;
 my $webtask;
+my $base_image;
 
 #
 # Configure variables
@@ -200,6 +203,19 @@ if (defined($options{"I"})) {
     if (! -d $imagedir) {
 	fatal("The -I option must be an image directory directory");
     }
+}
+if (defined($options{"z"})) {
+	fatal("Not allowed to use -z with -r")
+	if(defined($options{"r"}));
+	$base_image = OSImage->Lookup($options{"z"});
+	if (!defined($base_image)) {
+		fatal("Base image for provenance does not exist");
+	}
+	
+	print STDERR "[DEBUG] Base image for provenance: $base_image\n"
+	    if ($debug);
+
+	$external_image_provenance = 1;
 }
 #
 # Pending import descriptor, we get everything we need from the descriptor.
@@ -484,6 +500,17 @@ else {
 }
 
 #
+# Image provenance for newly imported image created from a base image.
+#
+if(!$verify && $external_image_provenance) {
+	my $child = $image->image();
+	my $base = $base_image->image();
+
+	$image->SetProvenance($base_image) == 0
+		or fatal("Could not set image provenance for $image");
+}
+
+#
 # If updating, see if we need a new version of the image descriptor.
 #
 if ($update &&
@@ -707,6 +734,11 @@ if ($getimage) {
 else {
     print "Not downloading image ... add -g option\n";
 }
+
+if (defined($webtask)) {
+    $webtask->version_uuid($image->image()->uuid());
+}
+
 $image->Unlock();
 myExit(0);
 
@@ -821,6 +853,12 @@ sub CreateImage($$$$$)
 	CGI::escapeHTML($xmlparse->{'attribute'}->{"description"}->{'value'});
     $xmlparse->{'attribute'}->{"metadata_url"}->{'value'} =
 	uri_escape($url);
+	if (defined($xmlparse->{'attribute'}->{'image_user_metadata'})) {
+		$xmlparse->{'attribute'}->{'image_user_metadata'}->{'value'} =
+			CGI::escapeHTML(
+				$xmlparse->{'attribute'}->{'image_user_metadata'}->{'value'}
+			);
+	}
 
     my $newxml = "";
     foreach my $key (keys(%{ $xmlparse->{'attribute'} })) {

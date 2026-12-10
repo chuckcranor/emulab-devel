@@ -36,7 +36,7 @@ INSTALL_RESTDIR = $(TBROOT)/portal-rest/app
 FILES		= config.py database.py __init__.py dependencies.py main.py \
 		  pyproject.toml AccessCheck.py WebTask.py
 MODELFILE       = api/models.py
-ROUTERS         = version.py experiments.py resgroups.py profiles.py tokens.py
+ROUTERS         = version.py experiments.py resgroups.py profiles.py tokens.py images.py
 SBIN_SCRIPTS	= portal-restapi-wrapper
 
 #
