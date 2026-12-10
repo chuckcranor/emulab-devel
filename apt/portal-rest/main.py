@@ -36,6 +36,7 @@ from .routers import resgroups
 from .routers import profiles
 from .routers import tokens
 from .routers import version
+from .routers import images
 from .dependencies import PortalException, get_current_user
 from .api.models import Error
 
@@ -91,3 +92,4 @@ app.include_router(tokens.router)
 app.include_router(experiments.router)
 app.include_router(resgroups.router)
 app.include_router(profiles.router)
+app.include_router(images.router)

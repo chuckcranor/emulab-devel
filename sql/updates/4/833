@@ -1,0 +1,22 @@
+#
+# Add image_user_metadata column to image_versions table;
+#
+use strict;
+use libdb;
+
+sub DoUpdate($$$)
+{
+    my ($dbhandle, $dbname, $version) = @_;
+
+    if (!DBSlotExists("image_versions", "image_user_metadata")) {
+	DBQueryFatal("ALTER TABLE image_versions ADD COLUMN ".
+		     " `image_user_metadata` MEDIUMTEXT AFTER `notes`");
+    }
+    
+    return 0;
+}
+1;
+
+# Local Variables:
+# mode:perl
+# End:
