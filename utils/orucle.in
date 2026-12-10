@@ -44,10 +44,10 @@ DEV_TYPE_MAP = {
 # Device name pattern to type map.
 #
 DEV_TYPE_LIST = [
-    {'prefix': r'^bru',   'wrapper': BenetelWrapper},
-    {'prefix': r'^vmpru', 'wrapper': VVDNWrapper},
-    {'prefix': r'^vlpru', 'wrapper': VVDNWrapper},
-    {'prefix': r'^vvdn',  'wrapper': VVDNWrapper},
+    {'pattern': r'bru',    'wrapper': BenetelWrapper},
+    {'pattern': r'^vmpru', 'wrapper': VVDNWrapper},
+    {'pattern': r'^vlpru', 'wrapper': VVDNWrapper},
+    {'pattern': r'^vvdn',  'wrapper': VVDNWrapper},
 ]
 
 ##############################################################################
@@ -60,7 +60,7 @@ def get_wrapper(args, loglvl):
         devobj = DEV_TYPE_MAP[args.type]
     else:
         for e in DEV_TYPE_LIST:
-            if re.search(e['prefix'], args.address):
+            if re.search(e['pattern'], args.address):
                 devobj = e['wrapper']
                 break
     if not devobj:
