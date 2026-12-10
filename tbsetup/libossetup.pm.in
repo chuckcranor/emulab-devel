@@ -2955,6 +2955,8 @@ sub LightUpNodes($@)
     if (@failed) {
 	print STDERR "O-RU devices '". join(", ", @failed) ."' failed to boot!";
 	goto bad;
+    } else {
+	tbnotice("O-RU ossetup: Radios have finished booting: @nidlist\n");
     }
 
     # Loop through RU devices and push their configuration to them.
