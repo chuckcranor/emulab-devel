@@ -162,13 +162,15 @@ class UserAccess:
         self.membership = {}
         self.mapping = {}
         self.role = role
+        self.status = None
+        self.weblogin_frozen = 0
         qres = None
 
         DB = get_current_db()
         if type(user) == str:
             if re.match("^\w+\-\w+\-\w+\-\w+\-\w+$", user):
                 result = DBQuery(DB,
-                    text("select uid,uid_idx,admin from users " +
+                    text("select uid,uid_idx,admin,status,weblogin_frozen from users " +
                          "where uid_uuid=:user and status!='archived'"
                     ),
                     {"user" : user}, fatal=False)
@@ -176,7 +178,7 @@ class UserAccess:
 
             elif re.match("^[\w]*$", user):
                 result = DBQuery(DB,
-                    text("select uid,uid_idx,admin from users " +
+                    text("select uid,uid_idx,admin,status,weblogin_frozen from users " +
                                 "where uid=:user and status!='archived'"),
                                 {"user" : user}, fatal=False
                     )
@@ -185,7 +187,7 @@ class UserAccess:
             pass
         elif type(user) == int:
             result = DBQuery(DB,
-                text("select uid,uid_idx,admin from users " +
+                text("select uid,uid_idx,admin,status,weblogin_frozen from users " +
                             "where uid_idx=:user"), {"user" : str(user)},
                             fatal=False
                     )
@@ -199,6 +201,8 @@ class UserAccess:
         self.uid     = qres[0][0]
         self.uid_idx = qres[0][1]
         self.isadmin = qres[0][2]
+        self.status = qres[0][3]
+        self.weblogin_frozen = bool(qres[0][4])
 
         if role == "admin" and self.isadmin == 0:
             raise AccessCheckError("%s is not allowed to be an admin" % (user,))
@@ -325,6 +329,14 @@ class User:
     @property
     def uid_idx(self):
         return self.access.uid_idx
+
+    @property
+    def status(self):
+        return self.access.status
+
+    @property
+    def weblogin_frozen(self):
+        return self.access.weblogin_frozen
     
     @LogAccessCheck
     def AccessCheck(self, source_user, access_type):
