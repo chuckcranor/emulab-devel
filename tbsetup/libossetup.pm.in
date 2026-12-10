@@ -2934,6 +2934,7 @@ sub LightUpNodes($@)
     my $parent     = $self->parent();
     my $experiment = $parent->experiment();
     my $reboot_arg = $self->_doreboot() ? "-r" : "";
+    my $conf_ping_time = 15; # bad magic number.
     my $bootwait   = 90; # bad magic number.
 
     # Call LightUpNodes() in libossetup_basesdr class first to do common stuff.
@@ -2967,7 +2968,7 @@ sub LightUpNodes($@)
 	# Push settings and reboot, if that is indicated.
 	tbnotice("Configuring O-RU $node_id\n");
 	my $config = to_json($self->_mkRUconfig($node));
-	system("echo '$config' | $ORUCLE $node_id $auth_args $reboot_arg -j -");
+	system("echo '$config' | $ORUCLE $node_id $auth_args $reboot_arg -P $conf_ping_time -j -");
 	if ($?) {
 	    tbwarn("Failed to configure and reboot $node_id!\n");
 	    goto bad;

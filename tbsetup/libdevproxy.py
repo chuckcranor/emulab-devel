@@ -21,6 +21,7 @@ from paramiko.ssh_exception import NoValidConnectionsError
 #
 class Utilities(object):
     WAIT_PING_SLEEP=2
+    PING = None
 
     @staticmethod
     def mk_logger(name, log_level = logging.INFO):
@@ -34,24 +35,25 @@ class Utilities(object):
 
     @staticmethod
     def ping(host, count=2):
-        ping = None
-        ping_paths = ("/sbin/ping", "/bin/ping", "/usr/bin/ping")
-        for path in ping_paths:
-            if os.path.exists(path):
-                ping = path
-        if not ping:
-            raise RuntimeError("Utilities.ping(): Could not find ping binary!")
-        cmd = [ping, "-c", str(count), host]
+        if not Utilities.PING:
+            ping_paths = ("/sbin/ping", "/bin/ping", "/usr/bin/ping")
+            for path in ping_paths:
+                if os.path.exists(path):
+                    Utilities.PING = path
+            if not ping:
+                raise RuntimeError("Utilities.ping(): Could not find ping binary!")
+        cmd = [Utilities.PING, "-c", str(count), host]
         return subprocess.run(cmd, capture_output=True).returncode
 
     @staticmethod
     def wait_for_ping(host, timeout, invert = False):
-        stime = time.time()
-        while time.time() <= stime + timeout:
+        curtime = stime = time.time()
+        while curtime <= stime + timeout:
             res = Utilities.ping(host)
             if (not invert and res == 0) or (invert and res > 0):
                 return
             time.sleep(Utilities.WAIT_PING_SLEEP)
+            curtime = time.time()
         raise TimeoutError(
             "Utilities.wait_for_ping(): Timed out waiting for ping result!")
 
