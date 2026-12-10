@@ -40,7 +40,7 @@ class Utilities(object):
             for path in ping_paths:
                 if os.path.exists(path):
                     Utilities.PING = path
-            if not ping:
+            if not Utilities.PING:
                 raise RuntimeError("Utilities.ping(): Could not find ping binary!")
         cmd = [Utilities.PING, "-c", str(count), host]
         return subprocess.run(cmd, capture_output=True).returncode
