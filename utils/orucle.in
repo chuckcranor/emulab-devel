@@ -149,8 +149,9 @@ def main():
         if not args.get_config:
             lgr.info(f"Connected to {args.address}. Firmware: {wrapper.get_firmware_string()}")
     except Exception as e:
-        if type(e) == TimeoutError and args.wait:
+        if isinstance(e, TimeoutError) and args.wait:
             lgr.warning("Timed out waiting for device to ping while trying to connect")
+            return 2
         lgr.exception("Failed to connect to the device:")
         return 1
     if args.json_config:
