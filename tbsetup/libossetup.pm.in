@@ -60,7 +60,7 @@ my $ELABINELAB  = "$TB/sbin/elabinelab";
 my $IMAGEINFO   = "$TB/sbin/imageinfo";
 my $TBADB       = "$TB/bin/tbadb";
 my $RFSWITCHER  = "$TB/sbin/powder-rfswitcher";
-my $BENESHELL   = "$TB/sbin/beneshell";
+my $ORUCLE      = "$TB/sbin/orucle";
 
 # Setup Operation Flags
 $NOSTATE    = 0x00;
@@ -2539,6 +2539,14 @@ sub New($$$) {
 
     my $self = $class->SUPER::New($type, $parent);
     bless($self, $class);
+
+    # Send compulsory ISUP by default, if need be, for the radio.
+    $self->_doisup(1);
+    # By default, do not send events from `power` when power cycling.
+    $self->_doevents(0);
+    # By default, don't wait for "radio ready" after power on/cycle.
+    $self->_skipready(1);
+
     return $self;
 }
 
@@ -2551,10 +2559,6 @@ sub AddNode($$)
     # Need something, should be in ISUP by the time we get there
     # but stated might be delayed.
     $node->_maxwait(60);
-    # By default, send "ISUP" at the end of LightUpNodes()
-    $self->_doisup(1);
-    # By default, do not sent events from `power` when power cycling.
-    $self->_doevents(0);
     return 0;
 }
 
@@ -2571,6 +2575,7 @@ sub LightUpNodes($@)
     my $parent     = $self->parent();
     my @cycles     = ();
     my @ons        = ();
+    my @reboots    = ();
     my $count      = 0;
 
     #
@@ -2600,47 +2605,54 @@ sub LightUpNodes($@)
 	sleep(1);
     }
 
+    #
+    # Figure out which radios we can power on/cycle, or reboot.
+    #
     foreach my $node (@nodelist) {
 	next
 	    if ($node->allocstate() eq TBDB_ALLOCSTATE_RES_READY());
 
-	if (!$node->HasOutlet()) {
-	    my $node_id = $node->node_id();
-	    tbnotice("Radio $node_id does not have a power outlet, skipping\n");
-	    next;
+	if ($node->HasOutlet()) {
+	    if ($node->eventstate() eq TBDB_NODESTATE_POWEROFF()) {
+		push(@ons, $node->node_id());
+	    }
+	    else {
+		push(@cycles, $node->node_id());
+	    }
 	}
-
-	if ($node->eventstate() eq TBDB_NODESTATE_POWEROFF()) {
-	    push(@ons, $node->node_id())
+	elsif ($node->rebootable()) {
+	    push(@reboots, $node->node_id());
 	}
 	else {
-	    push(@cycles, $node->node_id())
+	    tbwarn("No power control for radio $node, and cannot reboot... Good luck!\n");
 	}
     }
+
+    #
+    # Now execute the `power {on|cycle}` and `reboot` operations.
+    #
+    my $rdyflag = $self->_skipready() ? "-n" : "";
     if (@ons) {
 	tbnotice("Power on radios: @ons\n");
 	# We need the event state change here.
-	system("$POWER on @ons");
-	my $exitval = $?;
-
-	if ($exitval) {
-	    # This is very unusual.
-	    $parent->noretry(1);
-	    return -1;
-	}
+	system("$POWER $rdyflag on @ons");
+ 	goto bad
+	    if ($?);
     }
     if (@cycles) {
 	my $evt_flag = $self->_doevents() ? "" : "-e";
 	tbnotice("Power cycling radios: @cycles\n");
-	system("$POWER $evt_flag cycle @cycles");
-	my $exitval = $?;
-
-	if ($exitval) {
-	    # This is very unusual.
-	    $parent->noretry(1);
-	    return -1;
-	}
+	system("$POWER $evt_flag $rdyflag cycle @cycles");
+ 	goto bad
+	    if ($?);
     }
+    if (@reboots) {
+	tbnotice("Attempting to reboot radios w/o power control: @reboots\n");
+	system("$NODEREBOOT @reboots");
+	goto bad
+	    if ($?);
+    }
+
     #
     # If the eventstate somewhow managed to get out of ISUP, send it.
     #
@@ -2658,6 +2670,10 @@ sub LightUpNodes($@)
 	}
     }
     return 0;
+
+  bad:
+    $parent->noretry(1);
+    return -1;
 }
 
 package libossetup_sdr;
@@ -2734,7 +2750,7 @@ use Node;
 use English;
 use Data::Dumper;
 
-package libossetup_bt_ru550;
+package libossetup_baseru;
 use base qw(libossetup_basesdr);
 
 use libdb;
@@ -2751,16 +2767,21 @@ use Data::Dumper;
 #
 # A constructor for an object to handle all nodes of this type.
 #
-sub New($$) {
-    my ($class, $parent) = @_;
+sub New($$$) {
+    my ($class, $type, $parent) = @_;
 
-    my $self = $class->SUPER::New("bt_ru550", $parent);
+    my $self = $class->SUPER::New($type, $parent);
     bless($self, $class);
+
+    $self->_doisup(0);     # Don't send compulsory ISUP in base class.
+    $self->_doevents(1);   # DO have `power` send events in base class.
+    $self->_doreboot(0);   # Do not reboot RU by default after configuring it.
+
     return $self;
 }
 
 #
-# Need to adjust maxwait time for Benetel RUs (which is long...)
+# Child classes should override (but also first call!) this function.
 #
 sub AddNode($$)
 {
@@ -2770,11 +2791,8 @@ sub AddNode($$)
     $self->SUPER::AddNode($node);
 
     # Set up our overrides.
-    $node->_maxwait(600);  # Benetel RUs take a loooong time...
+    $node->_maxwait(180);  # Default time to wait for device to come online.
     $node->_retrycount(0); # no retries.
-    $node->_doisup(0);     # Don't send compulsory ISUP in base class.
-    $node->_doevents(1);   # DO have `power` send events in base class.
-    $node->_pingwait(90);  # Higher initial ping wait time (account for boot).
 
     # Grab any required auth params from the DB
     my ($admin_user, $admin_pass);
@@ -2832,6 +2850,80 @@ sub _getDUMac($$$$)
     return -1;
 }
 
+sub _mkRUconfig($@)
+{
+    my ($self, $node) = @_;
+    my $parent     = $self->parent();
+    my $experiment = $parent->experiment();
+    my $node_id = $node->node_id();
+    my $vname   = $node->vname();
+    my %ru_params = ();
+
+    # Define parameter "types": Numeric vs. string.
+    my @nattrs = ('center_frequency', 'bandwidth');
+    my @sattrs = ('mimo_mode', 'du_mac', 'ofh_compression_mode');
+    
+    # Extract parameters set for this RU in the profile script.
+    my $attr;
+    foreach my $key (@nattrs) {
+	$experiment->GetVirtNodeAttribute($vname, $key, \$attr);
+	# Convert to number before assignment.
+	$ru_params{$key} = $attr + 0
+	    if defined($attr);
+    }
+    foreach my $key (@sattrs) {
+	$experiment->GetVirtNodeAttribute($vname, $key, \$attr);
+	$ru_params{$key} = $attr
+	    if defined($attr);
+    }
+
+    # Get info about the companion DU nodes and the Vlans that connect them.
+    # We assume that the RU connects to its DU via its 'eth0' interface.
+    # Grab the MAC address of the interface and add it to the RU params.
+    my $iface;
+    if ($node->GetInterface("eth0", \$iface)) {
+	print STDERR "Cannot look up 'eth0' interface on $node_id!\n";
+	goto bad;
+    }
+    $ru_params{'ru_mac'} = $iface->mac();
+
+    # Get the OFH Vlan attached to the RU.
+    my $vlan = VLan->FindVlanByInterface($experiment, $iface);
+    if (!$vlan) {
+	print STDERR "No vlan exists for $node_id, 'eth0'!\n";
+	goto bad;
+    }
+    $ru_params{'ofh_vlan'} = $vlan->GetTag();
+
+    # Set the DU mac address to the attribute passed in via the profile,
+    # if present, otherwise look it up via adjacent node interface.
+    if (!exists $ru_params{'du_mac'}) {
+	my $du_mac;
+	$self->_getDUMac($vlan, $node_id, \$du_mac);
+	if (!$du_mac) {
+	    print STDERR "Could not look up MAC address of DU node adjacent to $node_id!\n";
+	    goto bad;
+	}
+	$ru_params{'du_mac'} = $du_mac;
+    }
+
+    # Add OFH compression mode setting, if defined
+    if (exists $ru_params{'ofh_compression_mode'}) {
+	my $ofhcm = $ru_params{'ofh_compression_mode'};
+	if ($ofhcm eq "static") {
+	    $ru_params{'compression'} = 'static_compressed';
+	} elsif ($ofhcm eq "dynamic") {
+	    $ru_params{'compression'} = 'dynamic_compressed';
+	} else {
+	    print STDERR "Unsupported compression mode for RU $node_id: $ofhcm\n";
+	    goto bad;
+	}
+	delete $ru_params{'ofh_compression_mode'};
+    }
+
+    return \%ru_params;
+}
+
 #
 # Light up nodes as with SDRs, and then conjure and send the
 # configuration to the RU devices. Reboot them as well afterward.
@@ -2841,114 +2933,48 @@ sub LightUpNodes($@)
     my ($self, @nodelist)  = @_;
     my $parent     = $self->parent();
     my $experiment = $parent->experiment();
-    my @nattrs = ('center_frequency', 'bandwidth');
-    my @sattrs = ('mimo_mode', 'du_mac', 'ofh_compression_mode');
-
-    my @cycles     = ();
-    my @ons        = ();
-    my $count      = 0;
+    my $reboot_arg = $self->_doreboot() ? "-r" : "";
+    my $bootwait   = 90; # bad magic number.
 
     # Call LightUpNodes() in libossetup_basesdr class first to do common stuff.
-    $self->SUPER::LightUpNodes(@nodelist);
+    if ($self->SUPER::LightUpNodes(@nodelist) < 0) {
+	goto bad;
+    }
 
     # Wait for the devices (event sender proxies) to report state ISUP.
     my @nidlist = map { $_->node_id() } @nodelist;
     my @finished = ();
     my @failed = ();
-    tbnotice("Benetel ossetup: Waiting for radios to boot: @nidlist\n");
+    tbnotice("O-RU ossetup: Waiting for radios to boot: @nidlist\n");
     if (initStateWait([TBDB_NODESTATE_ISUP(),], @nidlist) != 0 ||
-	waitForState(\@finished, \@failed, 80) != 0 ||
+	waitForState(\@finished, \@failed, $bootwait) != 0 ||
 	endStateWait() != 0) {
-	print STDERR "Benetel ossetup: Failed during StateWait operations!";
+	print STDERR "O-RU ossetup: Failed during StateWait operations!";
 	goto bad;
     }
     if (@failed) {
-	print STDERR "RU devices '". join(", ", @failed) ."' failed to boot!";
+	print STDERR "O-RU devices '". join(", ", @failed) ."' failed to boot!";
 	goto bad;
+    } else {
+	tbnotice("O-RU ossetup: Radios have finished booting: @nidlist\n");
     }
 
-    # Get info about the companion DU nodes and the Vlans that connect them.
+    # Loop through RU devices and push their configuration to them.
     foreach my $node (@nodelist) {
-	my $node_id = $node->node_id();
-	my $vname   = $node->vname();
-	my %ru_params = ();
+	my $node_id    = $node->node_id();
+	my $auth_args  = $node->_authargs();
 
-	# Extract parameters set for this RU set via the profile script.
-	my $attr;
-	foreach my $key (@nattrs) {
-	    $experiment->GetVirtNodeAttribute($vname, $key, \$attr);
-	    # Convert to number before assignment.
-	    $ru_params{$key} = $attr + 0
-		if defined($attr);
-	}
-	foreach my $key (@sattrs) {
-	    $experiment->GetVirtNodeAttribute($vname, $key, \$attr);
-	    $ru_params{$key} = $attr
-		if defined($attr);
-	}
-
-	# We assume that the RU connects to its DU via its 'eth0' interface.
-	my $iface;
-	if ($node->GetInterface("eth0", \$iface)) {
-	    print STDERR "Cannot look up 'eth0' interface on $node_id!\n";
-	    goto bad;
-	}
-
-	# Get the OFH Vlan attached to the RU.
-	my $vlan = VLan->FindVlanByInterface($experiment, $iface);
-	if (!$vlan) {
-	    print STDERR "No vlan exists for $node_id, 'eth0'!\n";
-	    goto bad;
-	}
-	$ru_params{'fh_cplane_vlan'} = $vlan->GetTag();
-	$ru_params{'fh_uplane_vlan'} = $vlan->GetTag();
-
-	# Set the DU mac address to the attribute baseed in via the profile,
-	# if present, otherwise look it up via adjacent node interface.
-	my $du_mac;
-	if (exists $ru_params{'du_mac'}) {
-	    $du_mac = $ru_params{'du_mac'};
-	    delete $ru_params{'du_mac'};
-	} else {
-	    $self->_getDUMac($vlan, $node_id, \$du_mac);
-	    if (!$du_mac) {
-		print STDERR "Could not look up MAC address of DU node adjacent to $node_id!\n";
-		goto bad;
-	    }
-	}
-	$ru_params{'du_cplane_mac'} = $du_mac;
-	$ru_params{'du_uplane_mac'} = $du_mac;
-
-	# Add OFH compression mode setting, if defined
-	if (exists $ru_params{'ofh_compression_mode'}) {
-	    my $ofhcm = $ru_params{'ofh_compression_mode'};
-	    if ($ofhcm eq "static") {
-		$ru_params{'compression'} = 'static_compressed';
-	    } elsif ($ofhcm eq "dynamic") {
-		$ru_params{'compression'} = 'dynamic_compressed';
-	    } else {
-		print STDERR "Unsupported compression mode for RU $node_id: $ofhcm\n";
-		goto bad;
-	    }
-	    delete $ru_params{'ofh_compression_mode'};
-	}
-
-	# Apply the configuration for the RU and reboot it. Note that
-	# we are rebooting the RU "on the sly" here, so must handle
-	# state transitions ourselves. We do this because we want an
-	# alternate interpretation of "ISUP" when starting an
-	# experiment; we want the device to get all the way to "Radio
-	# bringup complete" vs. just responding to pings.
-	my $json_config = to_json(\%ru_params);
-	my $auth_args = $node->_authargs();
-	tbnotice("Configuring Benetel COTS RU $node_id\n");
-	system("echo '$json_config' | $BENESHELL $node_id $auth_args -j - -r");
+	# Push settings and reboot, if that is indicated.
+	my $rebooting_msg = $reboot_arg ? "and rebooting" : "";
+	tbnotice("Configuring O-RU $node_id $rebooting_msg\n");
+	my $config = to_json($self->_mkRUconfig($node));
+	system("echo '$config' | $ORUCLE $node_id $auth_args $reboot_arg -j -");
 	if ($?) {
-	    print STDERR "Failed to configure and reboot RU $node_id!\n";
+	    tbwarn("Failed to configure and reboot $node_id!\n");
 	    goto bad;
 	}
 
-	# Tell Stated that the RU is rebooting.
+	# Tell Stated that the RU is rebooting (or effectively still booting...)
 	$node->SetEventState(TBDB_NODESTATE_SHUTDOWN(), 0) == 0
 	    or goto bad;
 	sleep(1);
@@ -2960,11 +2986,11 @@ sub LightUpNodes($@)
 
   bad:
     $parent->noretry(1);
-    return -1;	
+    return -1;
 }
 
 #
-# Wait for Benetel RU to get to "radio bringup complete" state.
+# Wait for RU to get to "radio bringup complete" state.
 #
 sub WaitForNode($$)
 {
@@ -2979,23 +3005,38 @@ sub WaitForNode($$)
 	$node->_maxwait(0);
     }
 
-    # See if the radio has made it to the "Radio Bringup Complete" state.
-    my $pingwait = $node->_pingwait();
+    # See if the RU has made it to the "online" state. Activate the
+    # carrier, and also report "ISUP" for the device if so. Run orucle
+    # in quiet mode to cull frequent timeout warnings. We are
+    # purposely running it with short timeouts, and retrying
+    # frequently in order to prevent blocking. The longer, outer
+    # timeout (handled elsewhere) will take care of waiting too long
+    # for the device to come online.
     my $auth_args = $node->_authargs();
-    system("$BENESHELL $node_id $auth_args -q -P $pingwait -w 0");
-    if (! $?) {
+    system("$ORUCLE $node_id $auth_args -q -w 1 -a");
+    if ($? == 0) {
 	if ($node->SetEventState(TBDB_NODESTATE_ISUP(), 0)) {
 	    $parent->noretry(1);
 	    return -1;
 	}
+	# Give the state change a bit of time to propagate.
+	sleep(1);
     }
-    $node->_pingwait(5); # Reset pingwait to default after first call.
+    elsif ($? == 1) {
+	# Something other than a timeout occurred when running `orucle`
+	if ($node->SetEventState(TBDB_NODESTATE_TBFAILED(), 0)) {
+	    $parent->noretry(1);
+	    return -1;
+	}
+	# Give the state change a bit of time to propagate.
+	sleep(1);
+    }
 
     return $self->SUPER::WaitForNode($node);
 }
 
 #
-# Pared down version of libossetup_pc WaitDone() function for Benetel RUs.
+# Pared down version of libossetup_pc WaitDone() function for O-RUs.
 #
 sub WaitDone($@)
 {
@@ -3003,7 +3044,8 @@ sub WaitDone($@)
     my $parent     = $self->parent();
 
     #
-    # Must call the generic WaitDone handler too.
+    # Must call the generic WaitDone handler too. Return value is not
+    # meaningful (in general in the libossetup API).
     #
     $self->SUPER::WaitDone(@nodelist);
 
@@ -3023,24 +3065,116 @@ sub WaitDone($@)
 	    # Set this so we know a successful reboot was done.
 	    $node->_rebooted(1)
 		if ($node->_setupoperation() != $libossetup::NOSTATE);
-
-	    next;
-	}
-	# Fall through on failure.
-	if ($eventstate eq TBDB_NODESTATE_TBFAILED()) {
-	    tbwarn("$node_id reported a TBFAILED event\n");
 	}
 	else {
-	    tbwarn("$node_id failed to boot\n");
+	    if ($eventstate eq TBDB_NODESTATE_TBFAILED()) {
+		tbwarn("$node_id reported a TBFAILED event\n");
+	    }
+	    else {
+		tbwarn("$node_id failed to boot\n");
+	    }
+	    $node->SetBootStatus(NODEBOOTSTATUS_FAILED);
 	}
-	$node->SetBootStatus(NODEBOOTSTATUS_FAILED);
     }
+
+    return 0;
+}
+
+package libossetup_bt_ru550;
+use base qw(libossetup_baseru);
+
+use libdb;
+use libtestbed;
+use libossetup;
+use libtblog_simple;
+use Node;
+use Lan;
+use StateWait;
+use English;
+use JSON;
+use Data::Dumper;
+
+sub New($$) {
+    my ($class, $parent) = @_;
+
+    my $self = $class->SUPER::New("bt_ru550", $parent);
+    bless($self, $class);
+
+    $self->_doreboot(1);   # Reboot the RU after applying the configuration.
+
+    return $self;
+}
+
+#
+# Override parent class tunables.
+#
+sub AddNode($$)
+{
+    my ($self, $node) = @_;
+
+    # Do super class stuff first for adding the node.
+    $self->SUPER::AddNode($node);
+
+    # Set up our overrides.
+    $node->_maxwait(360);  # Time to wait for device to come online.
 
     return 0;
 }
 
 package libossetup_bt_ru650;
 use base qw(libossetup_bt_ru550);
+
+use libdb;
+use libtestbed;
+use libossetup;
+use libtblog_simple;
+use Node;
+use Lan;
+use StateWait;
+use English;
+use JSON;
+use Data::Dumper;
+
+package libossetup_vmpru_b78;
+use base qw(libossetup_baseru);
+
+use libdb;
+use libtestbed;
+use libossetup;
+use libtblog_simple;
+use Node;
+use Lan;
+use StateWait;
+use English;
+use JSON;
+use Data::Dumper;
+
+sub New($$) {
+    my ($class, $parent) = @_;
+
+    my $self = $class->SUPER::New("vmpru_b78", $parent);
+    bless($self, $class);
+    return $self;
+}
+
+#
+# Override parent class tunables.
+#
+sub AddNode($$)
+{
+    my ($self, $node) = @_;
+
+    # Do super class stuff first for adding the node.
+    $self->SUPER::AddNode($node);
+
+    # Set up our overrides.
+    $node->_maxwait(300);  # Time to wait for device to come online.
+
+    return 0;
+}
+
+package libossetup_vmpru_b48;
+use base qw(libossetup_vmpru_b78);
 
 use libdb;
 use libtestbed;
