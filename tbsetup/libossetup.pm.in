@@ -2965,7 +2965,8 @@ sub LightUpNodes($@)
 	my $auth_args  = $node->_authargs();
 
 	# Push settings and reboot, if that is indicated.
-	tbnotice("Configuring O-RU $node_id\n");
+	my $rebooting_msg = $reboot_arg ? "and rebooting" : "";
+	tbnotice("Configuring O-RU $node_id $rebooting_msg\n");
 	my $config = to_json($self->_mkRUconfig($node));
 	system("echo '$config' | $ORUCLE $node_id $auth_args $reboot_arg -j -");
 	if ($?) {
@@ -3005,9 +3006,14 @@ sub WaitForNode($$)
     }
 
     # See if the RU has made it to the "online" state. Activate the
-    # carrier, and also report "ISUP" for the device if so.
+    # carrier, and also report "ISUP" for the device if so. Run orucle
+    # in quiet mode to cull frequent timeout warnings. We are
+    # purposely running it with short timeouts, and retrying
+    # frequently in order to prevent blocking. The longer, outer
+    # timeout (handled elsewhere) will take care of waiting too long
+    # for the device to come online.
     my $auth_args = $node->_authargs();
-    system("$ORUCLE $node_id $auth_args -w 1 -a");
+    system("$ORUCLE $node_id $auth_args -q -w 1 -a");
     if ($? == 0) {
 	if ($node->SetEventState(TBDB_NODESTATE_ISUP(), 0)) {
 	    $parent->noretry(1);
