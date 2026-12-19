@@ -1,0 +1,190 @@
+This is becoming a regular event, so here is how to upgrade PHP8.2
+
+1. Update the php82 port in /share/freebsd/{13.3,13.5}.
+   Fix "Makefile" to reflect the new version. Fix "disinfo" to have
+   the new SHA256= and SIZE= values (you will probably have to download
+   the new version tar.xz to get these).
+
+2. Swapin a node with FBSD 13.3 or 13.5. See my past experiments
+   "fbsd133" and "fbsd135"
+
+3. Login to the node
+
+4. Mount the appropriate ports tree.
+
+   # FBSD 13.3
+   sudo mount -o ro fs:/share/freebsd/13.3/ports /usr/ports
+   # FBSD 13.5
+   sudo mount -o ro fs:/share/freebsd/13.5/ports /usr/ports
+
+5. Update /etc/make.conf to include:
+
+# FBSD 13.3
+DEFAULT_VERSIONS=perl5=5.36 python=3.9 python3=3.9 php=8.2 mysql=106m apache=2.4 tcltk=8.6
+DEFAULT_VERSIONS+=ssl=base
+
+OPTIONS_UNSET=DOCS OPENGL DTRACE
+www_apache24_SET+=SUEXEC
+editors_emacs_UNSET+=DBUS GCONF GSETTINGS HARFBUZZ LCMS2 M17N OTF SCROLLBARS \
+                     XFT XIM CAIRO GIF MAGICK PNG SVG TIFF XPM OSS GTK3
+editors_emacs_SET+=XAW
+devel_subversion_UNSET+=GPG_AGENT
+devel_cmake_UNSET+=MANPAGES
+devel_doxygen_UNSET+=LATEX
+devel_protobuf-c_UNSET+=DOXYGEN
+security_py-certbot_UNSET+=MANPAGES
+lang_php82-extensions_SET+=BZ2 CTYPE CURL DOM FILTER GD ICONV JSON \
+                           MYSQLI OPCACHE OPENSSL PDO PHAR POSIX \
+                           SESSION SIMPLEXML SOCKETS TOKENIZER XML XMLREADER \
+                           XMLRPC XMLWRITER
+mail_dovcot_UNSET+=LDAP
+mail_opendkim_SET+=STOCK_RESOLVER
+mail_opendkim_UNSET+=UNBOUND
+
+# FBSD 13.5
+DEFAULT_VERSIONS=perl5=5.36 python=3.11 python3=3.11 php=8.2 mysql=106m apache=2.4 tcltk=8.6
+DEFAULT_VERSIONS+=ssl=base
+OPTIONS_UNSET=DOCS OPENGL DTRACE
+www_apache24_SET+=SUEXEC
+editors_emacs_UNSET+=DBUS GCONF GSETTINGS HARFBUZZ LCMS2 M17N OTF SCROLLBARS \
+                     XFT XIM CAIRO GIF MAGICK PNG SVG TIFF XPM OSS GTK3
+editors_emacs_SET+=XAW
+devel_subversion_UNSET+=GPG_AGENT
+devel_cmake_UNSET+=MANPAGES
+devel_doxygen_UNSET+=LATEX
+devel_protobuf-c_UNSET+=DOXYGEN
+security_py-certbot_UNSET+=MANPAGES
+lang_php82-extensions_SET+=BZ2 CTYPE CURL DOM FILTER GD ICONV JSON \
+			   MYSQLI OPCACHE OPENSSL PDO PHAR POSIX \
+			   SESSION SIMPLEXML SOCKETS TOKENIZER XML XMLREADER \
+			   XMLRPC XMLWRITER
+mail_dovcot_UNSET+=LDAP
+mail_opendkim_SET+=STOCK_RESOLVER
+mail_opendkim_UNSET+=UNBOUND
+
+6. Create /etc/pkg/Emulab.conf with:
+
+# FBSD 13.3
+Emulab: {
+  url: "https://www.emulab.net/FreeBSD/13.3/packages",
+  mirror_type: NONE,
+  enabled: yes
+}
+
+# FBSD 13.5
+Emulab: {
+  url: "https://www.emulab.net/FreeBSD/13.5/packages",
+  mirror_type: NONE,
+  enabled: yes
+}
+
+7. Install the emulab-boss package
+
+   sudo pkg install -r Emulab emulab-boss-9.5
+
+8. Deinstall the php82 packages (deinstalls emulab-boss as well)
+
+   sudo pkg delete -x php82
+
+9. Rebuild/install the PHP packages (via the emulab-boss port)
+
+   sudo csh
+
+   # reinstall cmake-core so it does not rebuild from scratch
+   pkg install -r Emulab cmake-core
+
+   cd /usr/ports/misc/emulab-boss
+   setenv PACKAGES /usr/obj/ports/packages
+   rm -f $PACKAGES/All/*
+   setenv myFLAGS DISABLE_VULNERABILITIES=1
+
+   # if the php82 builds fail, we are screwed
+   make $myFLAGS clean all
+   make $myFLAGS install clean
+
+10. Rebuild the necessary packages (specific to php 8.2.37):
+
+   # FBSD 13.3 
+   set pkgs="mod_php82-8.2.37 php82-8.2.37 php82-bz2-8.2.37 php82-ctype-8.2.37 php82-curl-8.2.37 php82-dom-8.2.37 php82-filter-8.2.37 php82-gd-8.2.37 php82-iconv-8.2.37 php82-mysqli-8.2.37 php82-opcache-8.2.37 php82-pdo-8.2.37 php82-phar-8.2.37 php82-posix-8.2.37 php82-session-8.2.37 php82-simplexml-8.2.37 php82-sockets-8.2.37 php82-tokenizer-8.2.37 php82-xml-8.2.37 php82-xmlreader-8.2.37 php82-xmlwriter-8.2.37 emulab-boss-9.3"
+
+   # FBSD 13.5
+   set pkgs="mod_php82-8.2.37 php82-8.2.37 php82-bz2-8.2.37 php82-ctype-8.2.37 php82-curl-8.2.37 php82-dom-8.2.37 php82-filter-8.2.37 php82-gd-8.2.37 php82-iconv-8.2.37 php82-mysqli-8.2.37 php82-opcache-8.2.37 php82-pdo-8.2.37 php82-phar-8.2.37 php82-posix-8.2.37 php82-session-8.2.37 php82-simplexml-8.2.37 php82-sockets-8.2.37 php82-tokenizer-8.2.37 php82-xml-8.2.37 php82-xmlreader-8.2.37 php82-xmlwriter-8.2.37 emulab-boss-9.5"
+
+   mkdir -p $PACKAGES
+   cd $PACKAGES
+   pkg create $pkgs
+
+11. Go throuh contortions to get new packages integrated on ops and installed on boss
+    Replace "13.3" with "13.5" if necessary, replace "pcXXX" with your build machine
+
+   # still on node
+   mkdir /tmp/packages
+   chown mike /tmp/packages
+
+   # login to ops from somewhere
+   ssh ops.emulab.net
+
+   cd /share/freebsd/13.3/packages
+   scp -p * pcXXX:/tmp/packages
+
+   # back to node -- need to run "repo" command on right OS version
+   cd /tmp/packages
+   cp $PACKAGES/* .
+   sudo pkg repo .
+
+   # back to ops
+   sudo mv packages Opackages
+   mkdir packages
+   cd packages
+   scp -p pcXXX:/tmp/packages/\* .
+   sudo chown -R root:wheel .
+
+   # now login to boss from somewhere
+   ssh boss.emulab.net
+
+   # replace the current packages
+   cd /usr/testbed/www/FreeBSD/13.3
+   sudo mv packages Opackages
+   sudo cp -rp /share/freebsd/13.3/packages packages
+
+12. Now you should be able to login to a cluster's boss and ops nodes and upgrade packages
+   FOR UTAH CLUSTER, SEE BELOW.
+
+   sudo pkg upgrade -r Emulab
+   sudo /usr/local/etc/rc.d/apache24 restart
+
+   # make sure the right version is installed
+   sudo php --version
+
+13. XXX SPECIAL NOTE for Utah Cloudlab cluster
+    This cluster has HP Moonshots and requires the old ipmitool, so you have to make
+    sure it is (re)installed properly. Follow these instructions and NOT step 12.
+    Note that for ops, we just do the regular pkg upgrade.
+
+     # unlock package if it is locked and remove it
+     sudo pkg unlock emulab-ipmitool-old
+     sudo pkg delete -f emulab-ipmitool-old
+
+     # upgrade, reinstalling the new (wrong) ipmitool
+     sudo pkg upgrade -r Emulab emulab-boss
+
+     # delete just that package
+     sudo pkg delete -f ipmitool
+
+     # re-add the old (right) ipmitool USING THE PACKAGE
+     sudo pkg fetch -r Emulab emulab-ipmitool-old
+     cd /var/cache/pkg
+     sudo pkg add -M emulab-ipmitool-old-1.8.15_1.pkg
+
+     # change the dependency
+     sudo pkg set -n ipmitool:emulab-ipmitool-old
+
+     # make sure everything is cool (ignore messages about medusa)
+     sudo pkg check -adBs
+
+     # make sure ipmitool still works on moonshots and others
+     wap power status ms0801
+     wap power status amd001
+
+     # on ops
+     sudo pkg upgrade -r Emulab
