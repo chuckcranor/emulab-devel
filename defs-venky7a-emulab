@@ -1,0 +1,17 @@
+#
+# This is the definitions file for venkatesh on Emulab.Net.
+#
+. defs-default
+
+TBOPSEMAIL=venkatesh.bellale@utah.edu
+TBLOGSEMAIL=venkatesh.bellale@utah.edu
+TBWWWEMAIL=venkatesh.bellale@utah.edu
+TBAPPROVALEMAIL=venkatesh.bellale@utah.edu
+TBLOGSEMAIL=venkatesh.bellale@utah.edu
+TBAUDITEMAIL=venkatesh.bellale@utah.edu
+TBSTATEDEMAIL=venkatesh.bellale@utah.edu
+TBTESTSUITEEMAIL=venkatesh.bellale@utah.edu
+WWW=www.emulab.net/dev/venky7a
+THISHOMEBASE=venky7a.Emulab.Net
+
+PORTAL_ENABLE=1

@@ -800,6 +800,8 @@ sub Create($$$$$$$$$$)
 	if (exists($argref->{'deltasize'}));
     $query .= ",notes=" . DBQuoteSpecial($argref->{'notes'})
 	if (exists($argref->{'notes'}) && $argref->{'notes'} ne '');
+    $query .= ",image_user_metadata=" . DBQuoteSpecial($argref->{'image_user_metadata'})
+	if (defined($argref->{'image_user_metadata'}));
 
     #
     # If this is set in the environment, we use it. This allows

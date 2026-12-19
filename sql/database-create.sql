@@ -3405,6 +3405,7 @@ CREATE TABLE `image_versions` (
   `uploader_path` tinytext,
   `uploader_status` tinytext,
   `notes` mediumtext,
+  `image_user_metadata` mediumtext,
   `deprecated` datetime default NULL,
   `deprecated_iserror` tinyint(1) NOT NULL default '0',
   `deprecated_message` mediumtext,

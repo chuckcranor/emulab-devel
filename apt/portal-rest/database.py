@@ -37,7 +37,7 @@ __dbQueryMaxtries = 2
 __dbMailOnFail = True
 __dbFailMailAddr = config.DB_FAIL_MAIL_ADDR
 
-engine = create_engine(config.DATABASE_URL, echo=False, pool_recycle=3600)
+engine = create_engine(config.DATABASE_URL, echo=False, pool_recycle=3600, pool_size=16, max_overflow=32)
 SessionLocal = sessionmaker(autoflush=True, bind=engine)
 
 db_session : ContextVar = ContextVar('db_session', default=None)
@@ -75,7 +75,6 @@ def DBQuery(DB, stmt, params=None, *, fatal=False):
 @event.listens_for(engine.pool, "connect")
 def log_connect(dbapi_connection, connection_record):
         LOG.info("New DB connection create")
-
 
 @event.listens_for(engine.pool, "checkout")
 def log_checkout(dbapi_connection, connection_record, connection_proxy):

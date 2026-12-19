@@ -23,10 +23,10 @@
 # }}}
 #
 
-# Perl module to power cycle Benetel RU devices, handling node event state
+# Perl module to power cycle O-RU devices, handling node event state
 # machine transitions from the server side.
 
-package power_benetel;
+package power_oru;
 
 use lib "@prefix@/lib";
 use libdb;
@@ -42,13 +42,13 @@ use English;
 # Commands we run
 #
 my $TBROOT = '@prefix@';
-my $BENESHELL = "$TBROOT/sbin/beneshell";
+my $ORUCLE = "$TBROOT/sbin/orucle";
 
 # Turn off line buffering on output
 $| = 1;
 
 #
-# Create new Benetel power control object using wacky perl OO syntax.
+# Create new O-RU power control object using wacky perl OO syntax.
 # We store a reference to the node object passed in.
 #
 sub new($$) {
@@ -72,11 +72,13 @@ sub DESTROY($) {
 sub node($) { return $_[0]->{'NODE'}; }
 
 # Do any required post-power operations.
-sub DoPowerPostOp($$) {
-    my ($self, $op) = @_;
+sub DoPowerPostOp($$;$) {
+    my ($self, $op, $dowait) = @_;
+    $dowait = 0
+	if (!defined($dowait));
 
     if ($op eq "on" || $op eq "cycle") {
-	$self->launchEventSender();
+	$self->launchEventSender($dowait);
     }
     elsif ($op eq "off") {
 	# Nothing to do for the "off" operation.
@@ -85,23 +87,25 @@ sub DoPowerPostOp($$) {
     return;
 }
 
-sub launchEventSender($) {
-    my $self = shift;
+sub launchEventSender($;$) {
+    my ($self, $dowait) = @_;
+    $dowait = 0
+	if (!defined($dowait));
     my $node = $self->node();
     my $node_id = $node->node_id();
-    my $waittime = $node->NodeTypeInfo()->power_delay();
+    my $pingtime = $node->NodeTypeInfo()->boot_waittime();
 
     # Fork and go into the background to proxy events for device.
-    my $tmpfile = TBMakeTempFile("benetel-watcher");
+    my $tmpfile = TBMakeTempFile("oru-watcher");
     my $chpid = TBBackGround($tmpfile);
     if ($chpid) {
-	$self->log("Benetel radio background event proxy launched (PID $chpid). Logging to file: $tmpfile");
+	$self->log("O-RU background event proxy launched (PID $chpid). Logging to file: $tmpfile");
 	return;
     }
     TBdbfork();
     my $ecode = 0;
     # Send booting event (we assume the RU is now on and booting).
-    $self->log("Benetel event proxy sending `BOOTING` event.");
+    $self->log("O-RU event proxy sending `BOOTING` event.");
     $node->SetEventState(TBDB_NODESTATE_BOOTING());
     # Wait for a while for the RU to ping, after which we consider it up.
     # Takes about a minute.
@@ -117,7 +121,11 @@ sub launchEventSender($) {
 	    $auth_args .= " -p '$admin_pass'";
 	}
     }
-    system("$BENESHELL $node_id $auth_args -q -P $waittime");
+    # Wait for "radio ready" and activate if $dowait is true. The "0"
+    # value for the "-w" argument indicates waiting the default amount
+    # of time for the "radio ready" state, as defined for the device.
+    my $waitargs = $dowait ? "-w 0 -a" : "";
+    system("$ORUCLE $node_id $auth_args -P $pingtime $waitargs");
     if (! $?) {
 	$self->log("Device is up. Sending `ISUP` event.");
 	$node->SetEventState(TBDB_NODESTATE_ISUP());

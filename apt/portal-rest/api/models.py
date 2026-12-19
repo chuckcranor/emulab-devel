@@ -16,6 +16,8 @@ from pydantic import (
     Field,
     RootModel,
     constr,
+    HttpUrl,
+    model_validator
 )
 
 
@@ -532,3 +534,21 @@ class ResGroupError(BaseModel):
 
 class ResGroupList(BaseModel):
     resgroups: Optional[List[ResGroup]] = None
+
+class ImageImport(BaseModel):
+    project: str = Field("emulab-ops", description='Create image in the specified project, Defaults to emulab-ops')
+    imagename: Optional[str] = Field(None, description='Use name for imagename, Defaults to name in the descriptor')
+    base_version_uuid: UUID = Field(description='Base Image UUID for image provenance')
+    descriptor_xml: Optional[str] = Field(None, min_length=1, max_length=100000)
+    descriptor_url: Optional[HttpUrl] = None
+
+    @model_validator(mode="after")
+    def check_descriptor(self):
+        if ((self.descriptor_xml is None) == (self.descriptor_url is None)):
+            raise ValueError(
+                "Provide exactly one of descriptor_url or descriptor_xml"
+            )
+        return self
+
+class ImageImportResponse(BaseModel):
+    version_uuid: UUID

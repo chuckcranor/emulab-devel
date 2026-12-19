@@ -1,0 +1,349 @@
+#!/usr/bin/env python
+
+#
+# This library contains the specific device proxy support for Bentel O-RU
+# devices, for device configuration, status, and management.
+#
+# Note: Power control and reboot are handled by the standard testbed
+#       `node_reboot` and `power` scripts. Modules specifically for
+#       handling Benetel RUs should be present in these scripts. They use
+#       this script to check device status and wait for initialization
+#       to complete. Reboot should NEVER be run directly on the device
+#       via remote shell. Doing so risks damage if a corresponding DU
+#       is sending samples before initialization is complete (yes,
+#       this is insane, but true).
+#
+
+import logging
+import re
+import sys
+import time
+
+sys.path.append("@prefix@/lib")
+from libdevproxy import Utilities, DeviceConfig, DeviceWrapper
+
+##############################################################################
+#
+# BenetelConfig class definitions. Defines configuration settings and defaults.
+#
+class BenetelConfig_RAN650_b78(DeviceConfig):
+    DEFAULT_SETTINGS = {
+        'center_frequency': {
+            'def': 3370.2,
+            'allowed_ranges': ((3358.0,3800.0),)
+        },
+        'bandwidth': {
+            'def': 20.0,
+            'allowed_values': (20.0, 40.0, 60.0, 80.0, 100.0)
+        },
+        'gain': {
+            'def': 37.0,
+            'allowed_ranges': ((1.0,37.0),)
+        },
+        'ofh_vlan': {
+            'def': 1,
+            'allowed_ranges': ((1,4096),)
+        },
+        'ru_mac': {
+            'def': '000000000000',
+            'allowed_patterns': (r'[0-9A-Fa-f]{12}',)
+        },
+        'du_mac': {
+            'def': '000000000000',
+            'allowed_patterns': (r'[0-9A-Fa-f]{12}',)
+        },
+        'mimo_mode': {
+            'def': '2_4',
+            'allowed_values': ('1_3','2_4','1_2_3_4_4x2','1_2_3_4_4x4')
+        },
+        'downlink_scaling': {
+            'def': 0,
+            'allowed_values': (0, 6, 12, 18)
+        },
+        'prach_format': {
+            'def': 'short',
+            'allowed_values': ('short', 'long')
+        },
+        'compression': {
+            'def': 'dynamic_compressed',
+            'allowed_values': ('static_uncompressed', 'static_compressed',
+                               'dynamic_uncompressed', 'dynamic_compressed')
+        },
+        'lf_prach_compression_enable': {
+            'def': 'false',
+            'allowed_values': ('true', 'false')
+        },
+        'flexran_prach_workaround': {
+            'def': 'disabled',
+            'allowed_values': ('enabled', 'disabled')
+        },
+# TDD setting needs special attention...
+#        'TDD_mode': {
+#            'def': 'DDDDDDDSUU',
+#            'allowed_values': ('DDDDDDDSUU', 'DDDSUUDDDD', 'DDDSUUDSUU',
+#                               'DDSUUUDSUU', 'DDDSU')
+#        }
+    }
+
+class BenetelConfig_RAN550_b78(DeviceConfig):
+    DEFAULT_SETTINGS = {
+        'center_frequency': {
+            'def': 3370.2,
+            'allowed_ranges': ((3358.0,3800.0),)
+        },
+        'bandwidth': {
+            'def': 20.0,
+            'allowed_values': (20.0, 40.0, 60.0, 80.0, 100.0)
+        },
+        'gain': {
+            'def': 27.0,
+            'allowed_ranges': ((1.0,27.0),)
+        },
+        'ofh_vlan': {
+            'def': 1,
+            'allowed_ranges': ((1,4096),)
+        },
+        'ru_mac': {
+            'def': '000000000000',
+            'allowed_patterns': (r'[0-9A-Fa-f]{12}',)
+        },
+        'du_mac': {
+            'def': '000000000000',
+            'allowed_patterns': (r'[0-9A-Fa-f]{12}',)
+        },
+        'mimo_mode': {
+            'def': '2_4',
+            'allowed_values': ('1_3','2_4','1_2_3_4_4x2','1_2_3_4_4x4')
+        },
+        'downlink_scaling': {
+            'def': 0,
+            'allowed_values': (0, 6, 12, 18)
+        },
+        'prach_format': {
+            'def': 'short',
+            'allowed_values': ('short', 'long')
+        },
+        'compression': {
+            'def': 'dynamic_compressed',
+            'allowed_values': ('static_uncompressed', 'static_compressed',
+                               'dynamic_uncompressed', 'dynamic_compressed')
+        },
+        'lf_prach_compression_enable': {
+            'def': 'false',
+            'allowed_values': ('true', 'false')
+        },
+        'flexran_prach_workaround': {
+            'def': 'disabled',
+            'allowed_values': ('enabled', 'disabled')
+        },
+# TDD setting needs special attention...
+#        'TDD_mode': {
+#            'def': 'DDDDDDDSUU',
+#            'allowed_values': ('DDDDDDDSUU', 'DDDSUUDDDD', 'DDDSUUDSUU',
+#                               'DDSUUUDSUU', 'DDDSU')
+#        }
+    }
+
+##############################################################################
+#
+# BenetelWrapper class definition
+#
+class BenetelWrapper(DeviceWrapper):
+    DEF_LOG_LEVEL = logging.INFO
+    DEF_USER = "root"
+    DEF_PASSWD = ""
+    DEF_PING_TIMEOUT = 5
+    DEF_BOOT_TIMEOUT = 120
+    DEF_SHUTDOWN_TIME = 30
+    DEF_RADIO_ONLINE_TIMEOUT = 300
+    WAIT_LOG_SLEEP = 1
+    FW_VERSION_UNKNOWN = {'major':'X', 'minor':'Y', 'revision':'Z'}
+    FW_VERSION_FILE = "/etc/benetel-rootfs-version"
+    RADIO_BOOT_LOG = "/tmp/logs/radio_status"
+    RADIO_ONLINE_STATUS_PATTERN = r'^\[INFO\].*Radio bringup complete'
+    RADIO_SETUP_SCRIPT = "/usr/sbin/radio_setup_a.sh"
+    RADIO_SETUP_SCRIPT_PATTERN = r'-w (C[0-9A-Fa-f]+) -x 0x([0-9A-Fa-f]+)'
+    RADIO_CONFIG_FILE = "/etc/ru_config.cfg"
+    RADIO_CONFIG_FILE_PATTERN = r'^\s*(\w+)\s*=\s*([.:\w]+)'
+    SINGLE_FILE_SETTINGS_MAP = {
+        'center_frequency': '/etc/ru-center-frequency-mhz',
+        'bandwidth': '/etc/ru-bandwidth',
+        'gain': '/etc/ru-tx-gain-db',
+    }
+    RADIO_CONFIG_FILE_MAP = {
+        'mimo_mode': 'mimo_mode',
+        'downlink_scaling': 'downlink_scaling',
+        'prach_format': 'prach_format',
+        'compression': 'compression',
+        'lf_prach_compression_enable': 'lf_prach_compression_enable',
+        'flexran_prach_workaround': 'flexran_prach_workaround',
+        'bandwidth_hz': 'bandwidth',
+        'centre_frequency_hz': 'center_frequency',
+        'tx_power_dbm': 'gain',
+        'c_plane_du_mac': 'du_mac',
+        'u_plane_du_mac': 'du_mac',
+        'c_plane_du_vlan': 'ofh_vlan',
+        'u_plane_du_vlan_downlink': 'ofh_vlan',
+        'u_plane_du_vlan_uplink': 'ofh_vlan'
+    }
+    DEVCONF_MAP = {
+        'RAN650': BenetelConfig_RAN650_b78,
+        'RAN550': BenetelConfig_RAN550_b78
+    }
+    
+    def __init__(self, mgmt_addr, username=DEF_USER, keyfile=None,
+                 log_level = DEF_LOG_LEVEL):
+        super().__init__(mgmt_addr, username, keyfile, log_level)
+
+    def connect_session(self, password = DEF_PASSWD,
+                        ping_timeout = DEF_PING_TIMEOUT):
+        super().connect_session(password, ping_timeout)
+        self._fetch_fwinfo()
+
+    def _fetch_fwinfo(self):
+        try:
+            contents = self._ssh.read_remote_file(self.FW_VERSION_FILE)
+        except FileNotFoundError as e:
+            self._ssh.close()
+            self.lgr.warning("Remote host has no firmware version file?")
+            raise
+        hw, version, *other = contents[0].strip().split("-")
+        major, minor, rev = version.split(".")
+        major = major.split("v")[1]
+        self._hardware = hw
+        self._fwversion = { 'major': int(major), 'minor': int(minor),
+                            'revision': int(rev) }
+
+    def get_firmware_string(self):
+        return ".".join([str(self._fwversion[x]) for x in
+                         ("major", "minor", "revision")])
+
+    def wait_for_radio_online(self, timeout = DEF_RADIO_ONLINE_TIMEOUT):
+        res = []
+        stime = time.time()
+        while time.time() <= stime + timeout:
+            try:
+                res = self.get_session().grep_remote_file(
+                    self.RADIO_BOOT_LOG,
+                    self.RADIO_ONLINE_STATUS_PATTERN,
+                    timeout = timeout)
+            except FileNotFoundError:
+                time.sleep(self.WAIT_LOG_SLEEP)
+            else:
+                break
+        if len(res) > 0:
+            self.lgr.info("Radio is ready.")
+            return True
+        return False
+
+    def _fetch_single_file_setting(self, setting):
+        rfile = self.SINGLE_FILE_SETTINGS_MAP[setting]
+        value = self.get_session().read_remote_file(rfile)[0].strip()
+        if setting in ("bandwidth",):
+            value = float(value) / 1e6 # Convert to MHz for these.
+        return value
+
+    def _push_single_file_setting(self, setting, value):
+        rfile = self.SINGLE_FILE_SETTINGS_MAP[setting]
+        if setting in ("bandwidth",):
+            value *= 1e6  # Convert to Hz for these settings.
+        outlines = (str(value),)
+        self.get_session().write_remote_file(rfile, outlines, overwrite=True)
+
+    def _fetch_radio_setup_script_settings(self):
+        settings = {}
+        scrset = {}
+        for ln in self.get_session().read_remote_file(self.RADIO_SETUP_SCRIPT):
+            m = re.search(self.RADIO_SETUP_SCRIPT_PATTERN, ln)
+            if m:
+                scrset[m[1]] = m[2]
+        settings['ofh_vlan'] = int(scrset['C0331'], base=16)
+        settings['du_mac'] = scrset['C031A'] + scrset['C0319']
+        return settings
+
+    def _push_radio_setup_script_settings(self, settings):
+        outlines = []
+        prepat = r'-w \1 -x 0x'
+        subst = {
+            'C0331': prepat + format(settings['ofh_vlan'], 'X'),
+            'C0318': prepat + format(settings['ofh_vlan'], 'X'),
+            'C0330': prepat + format(settings['ofh_vlan'], 'X'),
+            'C031A': prepat + settings['du_mac'][0:4].upper(),
+            'C0319': prepat + settings['du_mac'][4:].upper(),
+            'C0316': prepat + settings['du_mac'][0:4].upper(),
+            'C0315': prepat + settings['du_mac'][4:].upper()
+        }
+        for ln in self.get_session().read_remote_file(self.RADIO_SETUP_SCRIPT):
+            ln = ln.rstrip()
+            m = re.search(self.RADIO_SETUP_SCRIPT_PATTERN, ln)
+            if m and m[1] in subst:
+                res = re.sub(self.RADIO_SETUP_SCRIPT_PATTERN, subst[m[1]], ln)
+                outlines.append(res)
+            else:
+                outlines.append(ln)
+        outlines.append("") # Add final newline.
+        self.get_session().\
+            write_remote_file(self.RADIO_SETUP_SCRIPT, outlines, overwrite=True)
+
+    def _fetch_radio_config_file_settings(self):
+        settings = {}
+        mapkeys = self.RADIO_CONFIG_FILE_MAP.keys()
+        for ln in self.get_session().read_remote_file(self.RADIO_CONFIG_FILE):
+            m = re.search(self.RADIO_CONFIG_FILE_PATTERN, ln)
+            if m and m[1] in mapkeys:
+                key, val = m[1], m[2]
+                if key in ("centre_frequency_hz", "bandwidth_hz"):
+                    val = float(val) / 1e6  # We handle these settings in MHz.
+                elif key in ("c_plane_du_vlan", "u_plane_du_vlan_downlink",
+                             "u_plane_du_vlan_downlink"):
+                    val = int(val, base = 16) # Benetel keeps these in hex...
+                elif key in ("c_plane_du_mac", "u_plane_du_mac"):
+                    val = val.replace(":", "") # Emulab convention.
+                settings[self.RADIO_CONFIG_FILE_MAP[key]] = val
+        return settings
+
+    def _push_radio_config_file_settings(self, settings):
+        outlines = []
+        mapkeys = self.RADIO_CONFIG_FILE_MAP.keys()
+        for ln in self.get_session().read_remote_file(self.RADIO_CONFIG_FILE):
+            ln = ln.rstrip()
+            m = re.search(self.RADIO_CONFIG_FILE_PATTERN, ln)
+            if m and m[1] in mapkeys:
+                key = m[1]
+                val = settings[self.RADIO_CONFIG_FILE_MAP[key]]
+                if key in ("centre_frequency_hz", "bandwidth_hz"):
+                    val = int(val*1e6)  # Convert these to Hz and round to int
+                elif key in ("c_plane_du_vlan", "u_plane_du_vlan_downlink",
+                             "u_plane_du_vlan_uplink"):
+                    val = format(val, "x")  # Convert to hex for Benetel...
+                elif key in ("c_plane_du_mac", "u_plane_du_mac"):
+                    val = ":".join(re.findall("..", val)) # "Normal" mac string
+                outlines.append(re.sub(self.RADIO_CONFIG_FILE_PATTERN,
+                                       r'\1=' + str(val), ln))
+            else:
+                outlines.append(ln)
+        outlines.append("") # Add final newline.
+        self.get_session().\
+            write_remote_file(self.RADIO_CONFIG_FILE, outlines, overwrite=True)
+
+    def fetch_settings(self):
+        settings = self.DEVCONF_MAP[self._hardware]()
+        if self._fwversion['major'] == 0 \
+           or self._fwversion['major'] == 1 and self._fwversion['minor'] < 4:
+            for stg in self.SINGLE_FILE_SETTINGS_MAP.keys():
+                settings[stg] = self._fetch_single_file_setting(stg)
+            settings.update(self._fetch_radio_setup_script_settings())
+        settings.update(self._fetch_radio_config_file_settings())
+        # XXX: Update to fetch the RU's OFH mac address
+        return settings
+
+    def push_settings(self, settings):
+        if not isinstance(settings, DeviceConfig):
+            raise ValueError(f"{Utilities.whoami(self)}: 'settings' argument "
+                             "must be a device configuration object instance!")
+        if self._fwversion['major'] == 0 \
+           or self._fwversion['major'] == 1 and self._fwversion['minor'] < 4:
+            for stg in self.SINGLE_FILE_SETTINGS_MAP.keys():
+                self._push_single_file_setting(stg, settings[stg])
+            self._push_radio_setup_script_settings(settings)
+        self._push_radio_config_file_settings(settings)

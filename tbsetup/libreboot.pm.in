@@ -872,10 +872,12 @@ sub RebootNode {
 	my $state = TBDB_NODESTATE_SHUTDOWN;
 	TBSetNodeEventState($pc,$state);
 	# Fire off RU boot watch / event sending proxy, if needed.
-	if ($nodeobject->type() =~ /^bt-ru\d+$/) {
-	    require power_benetel;
-	    my $btdev = new power_benetel($nodeobject);
-	    $btdev->launchEventSender();
+	my $node_type = $nodeobject->type();
+	if ($node_type =~ /^bt-ru\d+$/i or $node_type =~ /^v[lm]pru/i) {
+	    require power_oru;
+	    my $rudev = new power_oru($nodeobject);
+	    # Wait for "radio online" and activate carrier
+	    $rudev->launchEventSender(1);
 	}
 	exit(0);
     }

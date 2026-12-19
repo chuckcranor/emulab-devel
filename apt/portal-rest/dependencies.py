@@ -41,7 +41,7 @@ from cryptography.x509 import load_pem_x509_certificate
 from cryptography.hazmat.primitives import serialization
 
 # Emulab
-import AccessCheck
+from . import AccessCheck
 import emutil
 
 #sqlalchemy
@@ -121,6 +121,9 @@ def get_current_user(x_api_token: Annotated[str, Header()], DB : Session = Depen
         LOG.debug("[DEBUG] User class: %r from %r", type(user), sys.modules[type(user).__module__].__file__)
     except Exception as exc:
         raise HTTPException(status_code=401, detail=str(exc))
+
+    if user.status == "frozen" or user.weblogin_frozen:
+        raise HTTPException(status_code=403, detail="Account access is frozen")
     
     LOG.info("Current user: %r", user)
     return user
