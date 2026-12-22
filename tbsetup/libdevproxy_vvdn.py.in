@@ -405,7 +405,7 @@ class VVDNMPlaneSession(object):
             Utilities.wait_for_ping(self._addr, ping_timeout)
         self._mgr = manager.connect_ssh(
             self._addr, username=self._user, password=password,
-            hostkey_verify=False)
+            hostkey_verify=False, allow_agent=False)
         self._pass = password
 
     def is_connected(self):
